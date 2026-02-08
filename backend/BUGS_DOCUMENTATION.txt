@@ -1,0 +1,359 @@
+================================================================================
+                    BACKEND DEBUGGING CHALLENGE
+              BUGS DOCUMENTATION AND SOLUTION GUIDE
+================================================================================
+
+This file contains detailed information about all intentionally introduced bugs
+in the backend application. There are 6 bugs total: 3 Easy, 2 Medium, and 1 Hard.
+
+================================================================================
+                            EASY BUGS (3)
+================================================================================
+
+------------------------------------------------------------------------------
+BUG #1: MODULE NOT FOUND ERROR (Easy)
+------------------------------------------------------------------------------
+
+DESCRIPTION:
+The application fails to start with "Cannot find module 'expres'" error. This
+is a simple typo in the require statement for the Express framework.
+
+FILE PATH AND LINE:
+backend/index.js - Line 1
+
+CODE WITH BUG:
+const express = require("expres")
+
+ROOT CAUSE:
+The module name "express" is misspelled as "expres" (missing the last 's'). 
+Node.js cannot find a module with this name in node_modules, causing the 
+application to crash immediately on startup.
+
+SOLUTION:
+Fix the typo by adding the missing 's' to spell "express" correctly:
+
+const express = require("express")
+
+This resolves the module resolution error and allows Express to be properly
+imported into the application.
+
+------------------------------------------------------------------------------
+BUG #2: SYNTAX ERROR - UNEXPECTED END OF INPUT (Easy)
+------------------------------------------------------------------------------
+
+DESCRIPTION:
+The products data file has a syntax error due to a missing closing brace, 
+causing JavaScript parsing to fail.
+
+FILE PATH AND LINE:
+backend/data/products.js - Line 113
+
+CODE WITH BUG:
+    {
+        "id":12,
+        "product":"Fujifilm",
+        "category":"Cameras",
+        "price" : "UGX. 570,000",
+        "stock":350, 
+        "details":"Fujifilm X Series X-A7 (XC 15-45mm F/3.5-F/5.6 OIS PZ Kit Lens) Mirrorless Camera.",
+        "image":"https://kanzucode-iconic.netlify.app//assets/images/pz.jpg"         
+    
+             
+]
+
+ROOT CAUSE:
+The last product object in the array is missing its closing curly brace. JSON
+and JavaScript object syntax requires every opening brace to have a matching
+closing brace. This causes a parsing error when Node.js tries to load the module.
+
+SOLUTION:
+Add the missing closing brace after the last property:
+
+    {
+        "id":12,
+        "product":"Fujifilm",
+        "category":"Cameras",
+        "price" : "UGX. 570,000",
+        "stock":350, 
+        "details":"Fujifilm X Series X-A7 (XC 15-45mm F/3.5-F/5.6 OIS PZ Kit Lens) Mirrorless Camera.",
+        "image":"https://kanzucode-iconic.netlify.app//assets/images/pz.jpg"         
+    }
+             
+]
+
+This properly closes the object structure and allows the file to parse correctly.
+
+------------------------------------------------------------------------------
+BUG #3: UNDEFINED VARIABLE REFERENCE (Easy)
+------------------------------------------------------------------------------
+
+DESCRIPTION:
+The application crashes with "ReferenceError: NODE_ENV is not defined" when
+the server starts listening on the port.
+
+FILE PATH AND LINE:
+backend/index.js - Line 30
+
+CODE WITH BUG:
+app.listen(PORT,() =>{
+    console.log(`server started on port http://localhost:${PORT}`)
+    console.log(`Environment: ${NODE_ENV}`)
+})
+
+ROOT CAUSE:
+The variable NODE_ENV is referenced directly without being defined or accessed
+from process.env. In Node.js, environment variables must be accessed through
+the process.env object. Direct variable reference causes a ReferenceError.
+
+SOLUTION:
+Either remove the line entirely or access the environment variable properly:
+
+Option 1 (Remove):
+app.listen(PORT,() =>{
+    console.log(`server started on port http://localhost:${PORT}`)
+})
+
+Option 2 (Fix):
+app.listen(PORT,() =>{
+    console.log(`server started on port http://localhost:${PORT}`)
+    console.log(`Environment: ${process.env.NODE_ENV || 'development'}`)
+})
+
+The first option is simpler for this application since NODE_ENV isn't used
+elsewhere. The second option shows how to properly access environment variables.
+
+================================================================================
+                          MEDIUM BUGS (2)
+================================================================================
+
+------------------------------------------------------------------------------
+BUG #4: MIDDLEWARE ORDER ISSUE (Medium)
+------------------------------------------------------------------------------
+
+DESCRIPTION:
+The application routes are registered before the body parsing middleware,
+which can cause issues with POST/PUT/PATCH requests that expect JSON bodies.
+While GET requests may work, any requests that send data in the body will fail
+to parse correctly.
+
+FILE PATH AND LINE:
+backend/index.js - Lines 7-12
+
+CODE WITH BUG:
+const app = express()
+app.use(morgan("tiny"))
+dotenv.config({path:".env"})
+app.use(cors())
+app.use("/",require("./routes/products"))
+app.use(express.urlencoded({ extended:false }))
+app.use(express.json())
+
+ROOT CAUSE:
+In Express.js, middleware order is critical. Middleware is executed in the
+order it's registered. Here, the routes are registered (line 11) BEFORE the
+body parsing middleware (lines 12-13). This means when a request reaches the
+route handlers, req.body will be undefined because the JSON parser hasn't
+processed it yet. While this particular application only uses GET requests,
+it's incorrect architecture and would break if POST/PUT endpoints were added.
+
+SOLUTION:
+Move the body parsing middleware BEFORE the route registration:
+
+const app = express()
+app.use(morgan("tiny"))
+dotenv.config({path:".env"})
+app.use(cors())
+app.use(express.urlencoded({ extended:false }))
+app.use(express.json())
+app.use("/",require("./routes/products"))
+
+This ensures that incoming request bodies are parsed before reaching any route
+handlers, making req.body properly available to all routes.
+
+------------------------------------------------------------------------------
+BUG #5: INCORRECT ROUTE PATH (Medium)
+------------------------------------------------------------------------------
+
+DESCRIPTION:
+The main products listing endpoint has an incorrect path, causing 404 errors
+when clients attempt to fetch the products list. The route is defined as
+"/product" (singular) but should be "/products" (plural) to match API
+conventions and client expectations.
+
+FILE PATH AND LINE:
+backend/routes/products.js - Line 5
+
+CODE WITH BUG:
+router.get("/product",Products.getProducts)
+router.get("/products/:id",Products.getProduct)
+
+ROOT CAUSE:
+The route path uses singular form "/product" when it should use plural
+"/products" to maintain consistency with REST API conventions. This creates
+an inconsistency where:
+- GET /product (doesn't work - wrong path)
+- GET /products/:id (works)
+
+Clients expecting the standard "/products" endpoint will receive 404 errors.
+This is subtle because the individual product route (/products/:id) works
+correctly, making it less obvious that the list endpoint has an error.
+
+SOLUTION:
+Change the route path from singular to plural form:
+
+router.get("/products",Products.getProducts)
+router.get("/products/:id",Products.getProduct)
+
+This creates proper consistency:
+- GET /products (list all products)
+- GET /products/:id (get specific product)
+
+This follows REST API best practices where collections use plural nouns.
+
+================================================================================
+                            HARD BUG (1)
+================================================================================
+
+------------------------------------------------------------------------------
+BUG #6: PROCESS EXIT IN SUCCESS PATH (Hard)
+------------------------------------------------------------------------------
+
+DESCRIPTION:
+This is a critical logic error that causes the application to terminate
+immediately after successfully connecting to the database. The app starts,
+connects to MongoDB successfully, then immediately exits with code 1, making
+it appear as if the database connection failed when it actually succeeded.
+This is extremely difficult to debug because:
+1. The error code (1) suggests failure
+2. The connection actually succeeds
+3. No error message is logged
+4. The behavior is counterintuitive
+
+FILE PATH AND LINE:
+backend/connection/database.js - Line 10
+
+CODE WITH BUG:
+const mongoose = require("mongoose")
+
+const connectDB = async() =>{
+    try{
+        const con = mongoose.connect(process.env.MONGO_URI,{
+            useNewUrlParser:true,
+            useUnifiedTopology:true,
+        })
+        process.exit(1)
+    }
+    catch(error){
+        console.log(error.message)
+    }
+}
+
+module.exports = connectDB
+
+ROOT CAUSE:
+The process.exit(1) call is placed in the try block, which executes when the
+database connection SUCCEEDS. In Node.js:
+- process.exit(0) indicates successful termination
+- process.exit(1) indicates termination due to error
+
+The logic is inverted. The exit call should be in the catch block (on failure),
+not in the try block (on success). This causes the following sequence:
+1. MongoDB connection succeeds
+2. Code reaches process.exit(1) in try block
+3. Application terminates with error code
+4. Developers see exit code 1 and assume DB connection failed
+5. Real cause is hidden because the connection actually worked
+
+This is particularly insidious because:
+- It only manifests if MongoDB is running (if MongoDB is down, it goes to catch)
+- The behavior is the opposite of what you'd expect
+- There's no error message to guide debugging
+- It appears to be a database connection problem when it's a logic problem
+
+SOLUTION:
+Remove the process.exit() call entirely from the try block. The application
+should continue running after successful database connection:
+
+const mongoose = require("mongoose")
+
+const connectDB = async() =>{
+    try{
+        const con = await mongoose.connect(process.env.MONGO_URI,{
+            useNewUrlParser:true,
+            useUnifiedTopology:true,
+        })
+        console.log("MongoDB connected successfully")
+    }
+    catch(error){
+        console.log(error.message)
+        process.exit(1)
+    }
+}
+
+module.exports = connectDB
+
+Additional improvements in the solution:
+1. Removed process.exit(1) from try block
+2. Added await keyword (was missing) for proper async handling
+3. Added success message for debugging
+4. Moved process.exit(1) to catch block where it belongs (terminates on error)
+
+If database connection fails, the application should exit. If it succeeds,
+the application should continue running and serving requests.
+================================================================================
+4 bugs block the server from running at all
+2 additional bugs prevent it from working correctly (wrong endpoint, middleware issues)
+================================================================================
+                        TESTING THE FIXES
+================================================================================
+
+To verify all bugs are fixed:
+
+1. Install dependencies:
+   cd backend
+   npm install
+
+2. Ensure MongoDB is running (for bug #6 to manifest):
+   mongod
+
+3. Start the server:
+   npm start
+
+4. Test the endpoints:
+   # Get all products
+   curl http://localhost:3000/products
+
+   # Get specific product
+   curl http://localhost:3000/products/1
+
+Expected result: Server starts successfully and both endpoints return JSON data.
+
+================================================================================
+                        LEARNING OUTCOMES
+================================================================================
+
+By fixing these bugs, developers will learn:
+
+EASY BUGS:
+- Attention to detail in module names and syntax
+- How to read and interpret Node.js error messages
+- Basic JavaScript/JSON syntax requirements
+- Environment variable access patterns
+
+MEDIUM BUGS:
+- Express.js middleware execution order
+- Impact of middleware sequencing on request processing
+- RESTful API path conventions and consistency
+- How subtle path differences can break functionality
+
+HARD BUG:
+- Process lifecycle management in Node.js
+- Async/await patterns in database connections
+- Exit codes and their meanings (0 vs 1)
+- How logic errors can appear as different types of failures
+- Importance of proper error handling structure
+- Debugging when symptoms don't match the actual problem
+
+================================================================================
+                              END
+================================================================================
